@@ -1,3 +1,4 @@
+#%%1. Libraries import
 import os
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'True'
 
@@ -27,11 +28,11 @@ image = image.resize (new_size)
 
 #%%4. Preparing the image for the model
 
-# Convert to RGB and resize (using the 'image' variable from your resize cell)
+# Convert to RGB and resize
 image_rgb = image.convert("RGB")
 image_np = np.array(image_rgb).astype(np.float32)
 
-# Manual Normalization (Scale pixels to 0-1 range)
+# Manual Normalization
 image_np /= 255.0
 
 # Reformat to (Channels, Height, Width) which Transformers expect
@@ -43,9 +44,9 @@ inputs = {'pixel_values': torch.tensor(image_reshaped).unsqueeze(0).float()}
 print("Input shape:", inputs['pixel_values'].shape)
 print("Input Max/Min:", inputs['pixel_values'].max().item(), inputs['pixel_values'].min().item())
 
-#%% 5. Getting the prediction from the model (The Nuclear Option)
+#%% 5. Getting the prediction from the model
 
-# Select the best "Brain" for your Mac (GPU if possible, otherwise CPU)
+# Select the GPU if possible, otherwise CPU (I am using a Mac)
 device = torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
 print(f"Using device: {device}")
 
@@ -70,7 +71,7 @@ depth_array = predicted_depth.squeeze().cpu().numpy()
 print(f"ULTIMATE Max depth: {depth_array.max()}")
 print(f"ULTIMATE Min depth: {depth_array.min()}")
 
-#%% 6. Post-Processing (Silenced Plotting)
+#%% 6. Post-Processing
 pad = 16
 # Convert depth tensor to numpy and scale
 output = predicted_depth.squeeze().cpu().numpy()
@@ -90,7 +91,7 @@ ax[1].set_title("Depth Map")
 ax[1].axis('off')
 
 plt.tight_layout()
-plt.show() # This ensures the plot renders properly in Spyder
+plt.show()
 
 #%% 7. Pure Numpy 3D Export (Final Version)
 import numpy as np
@@ -103,7 +104,7 @@ depth = output.astype(np.float32)
 color_img = image_cropped.convert("RGB")
 color_np = np.array(color_img).astype(np.float32) / 255.0
 
-# Match sizes exactly (cropping to smallest dimensions)
+# Match sizes exactly
 h_d, w_d = depth.shape
 h_c, w_c, _ = color_np.shape
 
@@ -135,60 +136,54 @@ with open(save_path, "w") as f:
 
 print("--- SUCCESS: CHAMELEON_3D.OBJ CREATED! ---")
 
-#%% 8. Post-processing (Calcul des coordonnées et Normales)
+#%% 8. Post-processing
 from scipy.spatial import Delaunay
 import numpy as np
 import os
 
-print("Nettoyage et reconstruction de la surface...")
+print("Cleaning and surface reconstruction...")
 
-# Regroupement des coordonnées 3D
+# Grouping of 3D coordinates
 points_3d = np.vstack([x_flat, -y_flat, z_flat]).T
 
-# --- ÉTAPE CRUCIALE POUR L'ÉCLAIRAGE : Calcul des normales ---
-# Pour un maillage basé sur une grille (2.5D), la méthode la plus stable
-# sans Open3D est d'estimer la pente entre les pixels voisins.
+# Normal calculations (I couldn't use open3D on my Mac so I estimated the slope between neighboring pixels
 h, w = depth.shape
 normaux = np.zeros((h, w, 3), dtype=np.float32)
 
-# Calcul des gradients (pentes) en X et Y
-# On utilise la profondeur (z) pour déterminer l'orientation de la surface
-dzdx = np.gradient(depth, axis=1) # Pente horizontale
-dzdy = np.gradient(depth, axis=0) # Pente verticale
-dzdx = -dzdx # Ajustement de direction
+# Gradient Calculation between X and Y
+# We use the depth (z) to determine the surface orientation
+dzdx = np.gradient(depth, axis=1) # Horizontal slope
+dzdy = np.gradient(depth, axis=0) # Vertical slope
+dzdx = -dzdx # Direction adjustments
 
-# La normale est le produit vectoriel des vecteurs tangents (1, 0, dzdx) et (0, 1, dzdy)
-# Le vecteur résultant est (-dzdx, -dzdy, 1)
 normaux[:, :, 0] = -dzdx
 normaux[:, :, 1] = -dzdy
 normaux[:, :, 2] = 1.0 # La composante Z pointe vers l'avant
 
-# Normalisation pour que chaque vecteur ait une longueur de 1
+# Normalization for each vector to have a length of 1
 norme = np.linalg.norm(normaux, axis=2, keepdims=True)
 norme[norme == 0] = 1.0 # Éviter la division par zéro
 normaux = normaux / norme
 
-# Aplatir le tableau des normales pour l'export (doit correspondre à points_3d)
+# Flatten the normal array for export (it must match points_3d)
 normaux_flat = normaux.reshape(-1, 3)
 
 #%% 9. Surface Reconstruction (Delaunay)
-print("Calcul de la triangulation Delaunay (Patience, environ 30s)...")
-# On utilise les coordonnées pixel (x, y) pour une triangulation 2D propre
+print("Delaunay triangulation calculation...")
 points_2d = np.vstack([x_flat, y_flat]).T
 tri = Delaunay(points_2d)
 
-#%% 10. Export au format PLY (Couleurs garanties)
+#%% 10. Export in PLY format
 import os
 
-# Trouver le dossier Documents
+# Find the file in Documents
 home = os.path.expanduser("~")
 save_path_ply = os.path.join(home, "Documents", "chameleon_final.ply")
 
-print("Exportation en cours vers : " + save_path_ply)
+print("Exportation on going towards : " + save_path_ply)
 
 try:
     with open(save_path_ply, 'w') as f:
-        # En-tête du fichier PLY (Format standard pour nuages de points et maillages)
         f.write("ply\n")
         f.write("format ascii 1.0\n")
         f.write("element vertex " + str(len(points_3d)) + "\n")
@@ -202,21 +197,18 @@ try:
         f.write("property list uchar int vertex_indices\n")
         f.write("end_header\n")
 
-        # 1. Écriture des sommets avec couleurs (0-255)
+        # Writing of the summits with colors
         for i in range(len(points_3d)):
             r = int(color_flat[i,0])
             g = int(color_flat[i,1])
-            b = int(color_flat[i,2])
-            # Note : On s'assure que color_flat est bien en 0-255. 
-            # Si ton code précédent divise par 255, multiplie ici par 255.
+            b = int(color_flat[i,2]).
             f.write(str(points_3d[i,0]) + " " + str(points_3d[i,1]) + " " + str(points_3d[i,2]) + " " + str(r) + " " + str(g) + " " + str(b) + "\n")
 
-        # 2. Écriture des faces
+        # Face writting
         for face in tri.simplices:
             f.write("3 " + str(face[0]) + " " + str(face[1]) + " " + str(face[2]) + "\n")
 
-    print("--- SUCCÈS : Fichier PLY créé ! ---")
-    print("Ouvre ce fichier avec CloudCompare ou la barre d'espace sur Mac.")
+    print("--- SUCCESS : File PLY created ! ---")
 
 except Exception as e:
-    print("Erreur : " + str(e))
+    print("Error : " + str(e))
